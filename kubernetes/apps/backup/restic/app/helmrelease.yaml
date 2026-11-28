@@ -1,7 +1,7 @@
 ---
 # yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
-# Nightly encrypted backup of the miniflux and authelia databases,
-# /opt/slskd, /opt/lldap and /opt/atuin to B2.
+# Nightly encrypted backup of the miniflux, authelia and memos databases,
+# /opt/slskd, /opt/lldap, /opt/atuin and /opt/memos to B2.
 # Secret restic-env: `just kube secrets restic`. Restores: kubernetes/README.md.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -70,6 +70,25 @@ spec:
                     name: restic-env
                     key: AUTHELIA_PGPASSWORD
             securityContext: *securityContext
+          # Same for the memos database: /dump/memos.dump.
+          dump-memos:
+            image:
+              repository: ghcr.io/cloudnative-pg/postgresql
+              tag: "16.15"
+            command:
+              - sh
+              - -c
+              - pg_dump --format=custom --compress=0 --file=/dump/memos.dump || rm -f /dump/memos.dump
+            env:
+              PGHOST: postgres-rw.db.svc.cluster.local
+              PGDATABASE: memos
+              PGUSER: memos
+              PGPASSWORD:
+                valueFrom:
+                  secretKeyRef:
+                    name: restic-env
+                    key: MEMOS_PGPASSWORD
+            securityContext: *securityContext
         containers:
           app:
             image:
@@ -131,6 +150,15 @@ spec:
           restic:
             app:
               - path: /data/atuin
+                readOnly: true
+      memos:
+        type: hostPath
+        hostPath: /opt/memos
+        hostPathType: Directory
+        advancedMounts:
+          restic:
+            app:
+              - path: /data/memos
                 readOnly: true
       tmp:
         type: emptyDir

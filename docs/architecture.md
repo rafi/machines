@@ -57,6 +57,7 @@ works when the cluster can't. Its UI is on the server's loopback,
 ```mermaid
 flowchart LR
   user(["Client"]) -- ":443" --> stream
+  lan(["LAN or tailnet client"]) -- ":443 on the node" --> gwi
   user -- "osewa (TCP + UDP)" --> rs
   subgraph vps["The server"]
     stream["nginx stream<br/>ssl_preread, PROXY header"] -- "TLS (untouched)" --> rs["rathole server"]
@@ -64,6 +65,7 @@ flowchart LR
   end
   subgraph home["The cluster"]
     rc["rathole client"] -- ":443 TLS + PROXY" --> gw["Traefik<br/>Gateway (websecure)"] --> route["HTTPRoute"] --> svc["Service"]
+    gwi["Traefik<br/>Gateway (internal)"] --> route
     gw -. "ForwardAuth" .-> authelia["Authelia"] -. "LDAP" .-> lldap["LLDAP"]
     gw -. "ban list (stream)" .-> lapi["CrowdSec LAPI"]
     agent["CrowdSec agent"] -. "logs (Kubernetes API)" .-> gw & authelia
@@ -97,6 +99,12 @@ flowchart LR
    community blocklist. A bouncer plugin on `websecure` (`crowdsec@file`)
    answers 403 to banned addresses on every host. It keeps the last ban list
    in memory and lets everything else through when LAPI is down.
+6. **Internal hosts skip the server.** Traefik's `internal` listener
+   answers `*.internal.<domain>` on port 443 of every node address (a
+   hostPort), for the LAN and, through the node's Tailscale subnet route,
+   the tailnet. A route picks it with `sectionName: internal`. Memos is
+   the only one. Setup:
+   [Internal hosts](../kubernetes/README.md#internal-hosts-lan-and-tailnet).
 
 ### Soulseek
 
@@ -118,14 +126,14 @@ shared by the server and the cluster; see
 |---|---|
 | Distribution | [k3s], single node; its bundled Traefik, Helm controller, Gateway API CRDs, servicelb and RuntimeClasses are disabled ([`k3s/config.yaml`](../kubernetes/k3s/config.yaml)) |
 | GitOps | [Flux], installed and upgraded by the [Flux Operator] from a `FluxInstance` |
-| Ingress | [Traefik] implementing the [Gateway API]; its `websecure` listener terminates TLS for every host with the wildcard certificate |
-| Certificates | [cert-manager]: `<domain>` + `*.<domain>` from Let's Encrypt, DNS-01 on Cloudflare with a token limited to the zone's DNS |
+| Ingress | [Traefik] implementing the [Gateway API]; its `websecure` listener terminates TLS for every public host, its `internal` listener for `*.internal.<domain>` (LAN and tailnet only), both with the wildcard certificate |
+| Certificates | [cert-manager]: `<domain>`, `*.<domain>` and `*.internal.<domain>` from Let's Encrypt, DNS-01 on Cloudflare with a token limited to the zone's DNS |
 | Database | [CloudNativePG] operator and one Postgres cluster |
-| Apps | [app-template] HelmReleases: miniflux, slskd, [Atuin] sync server (`atuin.<domain>`, its own accounts, no Authelia), rathole client, [LLDAP], [Authelia] (storage in Postgres), [CrowdSec web UI] (`crowdsec.<domain>`), [Homepage] (`home.<domain>/`, behind Authelia: a tile per HTTPRoute annotated `gethomepage.dev/enabled`, with its pods' status, through a read-only ClusterRole; a Cluster health tile of Prometheus queries: firing alerts, Flux objects not ready, failed probes, last backup; links to the repo and providers; search, weather at the browser's location, clock); echo from its own chart |
+| Apps | [app-template] HelmReleases: miniflux, slskd, [Atuin] sync server (`atuin.<domain>`, its own accounts, no Authelia), [Memos] (`memos.internal.<domain>`, its own accounts, data in Postgres), rathole client, [LLDAP], [Authelia] (storage in Postgres), [CrowdSec web UI] (`crowdsec.<domain>`), [Homepage] (`home.<domain>/`, behind Authelia: a tile per HTTPRoute annotated `gethomepage.dev/enabled`, with its pods' status, through a read-only ClusterRole; a Cluster health tile of Prometheus queries: firing alerts, Flux objects not ready, failed probes, last backup; links to the repo and providers; search, weather at the browser's location, clock); echo from its own chart |
 | Security | [CrowdSec] agent and LAPI from CrowdSec's chart; Traefik's [bouncer plugin][crowdsec-bouncer], fetched from GitHub at its pinned tag when Traefik starts |
 | Operations | [Reloader] restarts pods when their Secrets change; [Renovate] opens update PRs; CI runs `just kube check`; Flux errors go to Alertmanager, which sends them to Telegram |
 | Monitoring | [kube-prometheus-stack] in `o11y`: Prometheus (14 days, 10Gi `local-path`), Alertmanager (to Telegram), kube-state-metrics, node-exporter, Grafana (default dashboards, no persistence); `grafana.`, `prometheus.` and `alertmanager.<domain>` behind Authelia, Grafana logging in Authelia's user (auth proxy) and only for `lldap_admin`; the k3s-embedded control plane (API server, scheduler, controller-manager, proxy) is not scraped, and there is no etcd (SQLite). Flux readiness rules in `kube-prometheus-stack-rules`; [blackbox-exporter] probes the server from home; [Gatus] on the server watches the cluster from outside |
-| Backups | Nightly [restic] CronJob: `pg_dump`s of miniflux and authelia, `/opt/slskd`, `/opt/lldap` and `/opt/atuin`, encrypted on the node, to Backblaze B2 |
+| Backups | Nightly [restic] CronJob: `pg_dump`s of miniflux, authelia and memos, `/opt/slskd`, `/opt/lldap`, `/opt/atuin` and `/opt/memos`, encrypted on the node, to Backblaze B2 |
 
 The FluxInstance makes Flux sync [`kubernetes/flux/cluster`](../kubernetes/flux/cluster), whose `cluster-apps`
 Kustomization applies every namespace in
@@ -149,8 +157,8 @@ flowchart LR
   gw["gateway-api"] --> traefik --> fa["forward-auth"] --> echo & slskd & miniflux & lldap & webui["crowdsec-web-ui"] & kps["kube-prometheus-stack"] & homepage
   kps --> rules["kube-prometheus-stack-rules"] & bbe["blackbox-exporter"]
   crowdsec --> webui
-  traefik --> redirects & atuin
-  cnpg["cloudnative-pg"] --> postgres --> miniflux & authelia
+  traefik --> redirects & atuin & memos
+  cnpg["cloudnative-pg"] --> postgres --> miniflux & authelia & memos
   lldap --> authelia
   traefik --> authelia
   cm["cert-manager"] --> issuers["cert-manager-issuers"] --> certificate
@@ -246,6 +254,7 @@ host is an argument (an SSH alias works), the port comes from `pass`.
 | Auth at the Gateway | One login for every site (Traefik ForwardAuth to Authelia) | Cluster-internal traffic is not authenticated |
 | Wildcard DNS record | A new host is only an `HTTPRoute`; DNS doesn't reveal which hosts exist, as the wildcard certificate keeps them out of CT logs | Every name resolves: typos and scanners reach Traefik and get a 404 |
 | CrowdSec's bouncer fails open | A LAPI outage never takes the sites down | Bans made during an outage, or before a Traefik restart, wait for LAPI |
+| Internal listener on a hostPort | Private apps on the same Gateway, certificate and route model as the public ones, with no DNS server: one wildcard record to the node's LAN address | Traefik restarts stop the old pod first (a few seconds down); the private address is in public DNS |
 | slskd's outbound through shadowsocks | Peers see the server's address; the link is encrypted and the port answers only the key | One more service on the server; its version is pinned twice (installer and image) |
 | Gatus on the server | A watcher outside the cluster: it reports a dead tunnel, cluster or Alertmanager, which can't report themselves | One more service on the server; no release binary, so a deploy pulls it from upstream's image with `crane` |
 | Pinned versions | Upgrades only after reading release notes | Manual bumps for the server's apps (Renovate ignores `server/`); nginx is the exception, unattended-upgrades applies Ubuntu's security updates |
@@ -276,6 +285,7 @@ host is an argument (an SSH alias works), the port comes from `pass`.
 [just]: https://just.systems
 [k3s]: https://k3s.io
 [LLDAP]: https://github.com/lldap/lldap
+[Memos]: https://usememos.com
 [shadowsocks-rust]: https://github.com/shadowsocks/shadowsocks-rust
 [sslocal]: https://github.com/shadowsocks/shadowsocks-rust#sslocal
 [onedr0p/home-ops]: https://github.com/onedr0p/home-ops

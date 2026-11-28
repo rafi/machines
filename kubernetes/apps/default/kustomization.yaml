@@ -8,6 +8,7 @@ resources:
   - ./echo/ks.yaml
   - ./forward-auth/ks.yaml
   - ./homepage/ks.yaml
+  - ./memos/ks.yaml
   - ./miniflux/ks.yaml
   - ./redirects/ks.yaml
   - ./slskd/ks.yaml

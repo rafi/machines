@@ -26,7 +26,8 @@ The recipe runs [k3s/install.sh](k3s/install.sh) on the node over SSH. It
 stops on a host without the config's `bind-address` or with Arch's `k3s-bin`.
 k3s's own Traefik, Helm controller, Gateway API CRDs, servicelb and
 RuntimeClasses are disabled: Flux installs Traefik and the CRDs, and
-nothing is a LoadBalancer (Traefik is reached through rathole only).
+nothing is a LoadBalancer (Traefik is reached through rathole, and the
+internal listener through a hostPort; see [Internal hosts](#internal-hosts-lan-and-tailnet)).
 `K3S_TOKEN` only has to be kept to join more nodes.
 
 ### 2. Kubeconfig, on the workstation
@@ -42,8 +43,8 @@ kubectl get nodes
 ### 3. Secrets and Flux
 
 Before the first start, create the hostPath directories of the apps that
-run as 1000:1000 (slskd, LLDAP, Atuin, the CrowdSec web UI):
-`ssh <node> sudo install -d -o 1000 -g 1000 /opt/slskd /opt/lldap /opt/atuin /opt/crowdsec-web-ui`.
+run as 1000:1000 (slskd, LLDAP, Atuin, Memos, the CrowdSec web UI):
+`ssh <node> sudo install -d -o 1000 -g 1000 /opt/slskd /opt/lldap /opt/atuin /opt/memos /opt/crowdsec-web-ui`.
 
 ```sh
 just kube bootstrap   # just kube secrets, then Flux Operator + FluxInstance (helm)
@@ -59,8 +60,8 @@ enforced by `dependsOn`:
 - gateway-api → traefik;
 - traefik and the `o11y` forward-auth → kube-prometheus-stack →
   kube-prometheus-stack-rules, blackbox-exporter and `flux-system`'s alerts;
-- cloudnative-pg → postgres → miniflux and authelia (which also waits for
-  lldap);
+- cloudnative-pg → postgres → miniflux, memos and authelia (which also
+  waits for lldap);
 - crowdsec → its web UI;
 - cert-manager → its ClusterIssuers → the wildcard certificate (Secret
   `wildcard-tls` in `traefik`). A rebuild issues a new certificate: Let's
@@ -72,11 +73,12 @@ The nightly backup (04:00, `apps/backup/restic`) sends restic snapshots,
 encrypted with `RESTIC_PASSWORD`, to a B2 bucket, keeping 7 daily, 4 weekly
 and 6 monthly; a failed run is reported on Telegram. It holds:
 
-- `pg_dump`s of the miniflux and authelia databases;
+- `pg_dump`s of the miniflux, authelia and memos databases;
 - `/opt/slskd` without `downloads/` and `incomplete/`;
 - `/opt/lldap` (LLDAP's users and groups);
 - `/opt/atuin` (Atuin's SQLite database, copied live; its clients also keep
-  their whole history).
+  their whole history);
+- `/opt/memos` (Memos' local attachments).
 
 Not backed up, and started over on a rebuild: slskd's shared media,
 CrowdSec (its bans rebuild themselves; the web UI's settings), Prometheus's
@@ -98,7 +100,12 @@ kubectl -n db exec -i postgres-1 -c postgres -- \
   pg_restore --clean --if-exists --no-owner --role=authelia -d authelia < /tmp/authelia.dump
 kubectl -n auth rollout restart deploy/authelia
 
-# A hostPath app: app=slskd ns=default, app=atuin ns=default or
+# memos: the database, then its attachments as a hostPath app below
+just kube restic dump latest /dump/memos.dump > /tmp/memos.dump
+kubectl -n db exec -i postgres-1 -c postgres -- \
+  pg_restore --clean --if-exists --no-owner --role=memos -d memos < /tmp/memos.dump
+
+# A hostPath app: app=slskd, app=atuin or app=memos with ns=default, or
 # app=lldap ns=auth (LLDAP's key_seed in pass must be the backup's).
 kubectl -n $ns scale deploy/$app --replicas=0
 just kube restic restore latest --include /data/$app --target /tmp/restore
@@ -156,6 +163,27 @@ upgrade is retried twice and rolled back (`cluster-apps`,
   the node's sessions from its terminal. `serve` picks the port by hostname:
   `OSEWA_PORT` on the node, osewa's default 7322 on a laptop (LAN or tailnet).
 
+## Internal hosts (LAN and tailnet)
+
+Routes attached to the Gateway's `internal` listener answer only at
+`<app>.internal.<domain>`, on port 443 of every node address: a hostPort
+on Traefik's pod, not the server. Memos is one. Two things outside git
+make the names reach it:
+
+- **DNS:** a DNS-only Cloudflare record `*.internal.<domain>` → the node's
+  LAN address (`CLUSTER_NODE_IP`). It is public, but the private address
+  leads nowhere off the LAN. A router with DNS rebinding protection drops
+  such answers: allow `internal.<domain>` there.
+- **Tailscale:** the node advertises its own LAN address as a subnet route,
+  so tailnet devices away from home reach it:
+  `sudo tailscale set --advertise-routes=<CLUSTER_NODE_IP>/32` (the flag
+  replaces the node's advertised routes: list any others too), then approve
+  the route in Tailscale's admin console. Linux clients need
+  `tailscale set --accept-routes`; the other platforms accept by default.
+  Tailnet ACLs decide which devices get through.
+
+Check from a LAN or tailnet device: `curl -sI https://memos.internal.<domain>/healthz`.
+
 ## Troubleshooting
 
 ```sh
@@ -173,7 +201,7 @@ kubectl -n flux-system get fluxinstance flux
   to be `$${`.
 - **A changed Secret isn't picked up:** pods read Secrets at start. Reloader
   restarts those annotated `reloader.stakater.com/auto: "true"` (miniflux,
-  slskd, rathole-client, lldap, authelia, crowdsec-web-ui; authelia also on
+  memos, slskd, rathole-client, lldap, authelia, crowdsec-web-ui; authelia also on
   its ConfigMap), and CrowdSec's LAPI and Traefik on their CrowdSec Secrets.
   Alertmanager reads its Telegram Secret at each send. Anything else:
   `kubectl -n <ns> rollout restart deploy/<app>`.

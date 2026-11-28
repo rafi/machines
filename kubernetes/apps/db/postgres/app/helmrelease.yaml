@@ -55,11 +55,18 @@ spec:
           login: true
           passwordSecret:
             name: pg-authelia
+        - name: memos
+          ensure: present
+          login: true
+          passwordSecret:
+            name: pg-memos
     databases:
       - name: miniflux
         owner: usrminiflux
       - name: authelia
         owner: authelia
+      - name: memos
+        owner: memos
   # The chart doesn't expose smartShutdownTimeout. A smart shutdown waits for
   # clients to disconnect, but miniflux's and Authelia's pools never do, so
   # every restart (each image bump) sat out the default 180s. 15s still lets

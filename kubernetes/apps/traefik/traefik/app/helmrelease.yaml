@@ -5,6 +5,8 @@
 # (crowdsec@file), which answers 403 to IPs CrowdSec bans
 # (kubernetes/apps/crowdsec). Secret crowdsec-bouncer: `just kube secrets traefik`.
 # https://github.com/traefik/traefik-helm-chart/blob/master/traefik/values.yaml
+# The internal listener serves the LAN and the tailnet directly on the
+# node's port 443, without the server, CrowdSec or the PROXY header.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -61,6 +63,14 @@ spec:
         mountPath: /etc/crowdsec-bouncer
         readOnly: true
 
+    # The internal entrypoint's hostPort is held by the running pod, so a
+    # surge pod could never schedule on the single node. Stop the old one
+    # first, which drops traffic for the few seconds of a restart.
+    updateStrategy:
+      rollingUpdate:
+        maxUnavailable: 1
+        maxSurge: 0
+
     experimental:
       localPlugins:
         crowdsec-bouncer:
@@ -69,8 +79,9 @@ spec:
           type: localPath
           volumeName: crowdsec-bouncer-plugin
 
-    # In-cluster ClusterIP only: rathole's client is the one way in. The
-    # chart reads the type from service.spec (default LoadBalancer).
+    # ClusterIP only: the public sites come in through rathole's client, the
+    # internal listener through its hostPort. The chart reads the type from
+    # service.spec (default LoadBalancer).
     service:
       spec:
         type: ClusterIP
@@ -133,7 +144,18 @@ spec:
           aliasHeadersStrategy: delete
           middlewares:
             - crowdsec@file
-      # Internal entrypoints (not exposed); set only to silence the warning.
+      # *.internal.<domain>: port 443 on every node address (the LAN and the
+      # tailnet), DNAT'd to this pod by k3s' portmap CNI plugin. Clients
+      # connect directly, so there is no PROXY header, and no bouncer since
+      # only the LAN and the tailnet reach it.
+      internal:
+        port: 9443
+        hostPort: 443
+        expose:
+          default: false
+        http:
+          aliasHeadersStrategy: delete
+      # Traefik's own entrypoints (not exposed); set only to silence the warning.
       traefik:
         http:
           aliasHeadersStrategy: delete
@@ -149,10 +171,10 @@ spec:
     api:
       dashboard: false
 
-    # Default Gateway "traefik-gateway" (namespace traefik) with one listener,
-    # "websecure" (8443), which terminates TLS for every host with the
-    # wildcard certificate from ../../certificate. HTTPRoutes in all
-    # namespaces may attach to it:
+    # Default Gateway "traefik-gateway" (namespace traefik) with two listeners
+    # that terminate TLS with the wildcard certificate from ../../certificate:
+    # "websecure" (8443) for the public sites and "internal" (9443) for
+    # *.internal.<domain>. HTTPRoutes in all namespaces may attach to either:
     #   parentRefs: [{name: traefik-gateway, namespace: traefik, sectionName: websecure}]
     gateway:
       enabled: true
@@ -161,6 +183,16 @@ spec:
         web: null
         websecure:
           port: 8443
+          protocol: HTTPS
+          mode: Terminate
+          certificateRefs:
+            - kind: Secret
+              name: wildcard-tls
+          namespacePolicy:
+            from: All
+        internal:
+          port: 9443
+          hostname: "*.internal.${SECRET_DOMAIN}"
           protocol: HTTPS
           mode: Terminate
           certificateRefs:

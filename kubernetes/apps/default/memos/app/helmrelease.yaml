@@ -1,0 +1,101 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
+# https://usememos.com/docs/deploy/docker
+# Secret memos-env (MEMOS_DSN): `just kube secrets memos`.
+# Notes on the LAN and the tailnet only: the route attaches to Traefik's
+# internal listener, never to websecure. Memos has its own accounts and the
+# first one created is the admin.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: memos
+spec:
+  chartRef:
+    kind: OCIRepository
+    name: memos
+  interval: 1h
+  values:
+    controllers:
+      memos:
+        annotations:
+          reloader.stakater.com/auto: "true"
+        strategy: Recreate
+        # Started as 1000 instead of root, the image's entrypoint skips its
+        # chown and su-exec. /opt/memos on the node must be owned by 1000:1000
+        # (fsGroup doesn't chown a hostPath).
+        pod:
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+        containers:
+          app:
+            image:
+              repository: ghcr.io/usememos/memos
+              tag: 26.11.3@sha256:544d36b5f2a0747addb16e320bd601fddf626e29d71ddcbd371c3443c2636274
+            env:
+              MEMOS_PORT: &port 5230
+              MEMOS_DRIVER: postgres
+              MEMOS_INSTANCE_URL: https://memos.internal.${SECRET_DOMAIN}
+            envFrom:
+              - secretRef:
+                  name: memos-env
+            probes:
+              liveness: &probe
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /healthz
+                    port: *port
+                  timeoutSeconds: 5
+                  failureThreshold: 5
+              readiness: *probe
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: { drop: ["ALL"] }
+            resources:
+              requests:
+                cpu: 10m
+                memory: 64Mi
+              limits:
+                memory: 512Mi
+    service:
+      app:
+        ports:
+          http:
+            port: *port
+    route:
+      app:
+        # A tile on Homepage (default/homepage).
+        annotations:
+          gethomepage.dev/enabled: "true"
+          gethomepage.dev/group: Apps
+          gethomepage.dev/name: Memos
+          gethomepage.dev/description: Notes
+          gethomepage.dev/icon: memos.png
+        hostnames:
+          - memos.internal.${SECRET_DOMAIN}
+        parentRefs:
+          - name: traefik-gateway
+            namespace: traefik
+            sectionName: internal
+        # No Authelia: only the LAN and the tailnet reach this listener, and
+        # memos' apps and API tokens log in with memos' own accounts.
+        rules:
+          - backendRefs:
+              - identifier: app
+                port: *port
+    persistence:
+      # Local attachments. The memos themselves are in Postgres.
+      data:
+        type: hostPath
+        hostPath: /opt/memos
+        hostPathType: DirectoryOrCreate
+        globalMounts:
+          - path: /var/opt/memos
+      tmp:
+        type: emptyDir
+        globalMounts:
+          - path: /tmp
