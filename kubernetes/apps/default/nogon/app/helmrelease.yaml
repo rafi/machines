@@ -1,0 +1,99 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
+# https://nogon.eu/docs/server-setup
+# Secret nogon-env (the access token): `just kube secrets nogon`.
+# On the LAN and the tailnet only: the index holds every visited page's
+# contents. The browser extension and the CLI log in with the access token.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: nogon
+spec:
+  chartRef:
+    kind: OCIRepository
+    name: nogon
+  interval: 1h
+  values:
+    controllers:
+      nogon:
+        annotations:
+          reloader.stakater.com/auto: "true"
+        strategy: Recreate
+        # 1000 instead of the image's 65532, so the backup CronJob (1000)
+        # can read the files Nogon creates private. /opt/nogon on the node
+        # must be owned by 1000:1000.
+        pod:
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+        containers:
+          app:
+            image:
+              repository: ghcr.io/asciimoo/nogon
+              tag: v0.22.0@sha256:d1b427c7f876e64e6212e000df60d33c2e418b60372582b56cfee719eafd4107
+            workingDir: /data
+            env:
+              NOGON_DATA_DIR: /data
+              NOGON__SERVER__ADDRESS: 0.0.0.0:4433
+              NOGON__SERVER__BASE_URL: https://nogon.internal.${SECRET_DOMAIN}
+            envFrom:
+              - secretRef:
+                  name: nogon-env
+            probes:
+              liveness: &probe
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /health
+                    port: &port 4433
+                  timeoutSeconds: 5
+                  failureThreshold: 5
+              readiness: *probe
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: { drop: ["ALL"] }
+            resources:
+              requests:
+                cpu: 10m
+                memory: 128Mi
+              limits:
+                memory: 1Gi
+    service:
+      app:
+        ports:
+          http:
+            port: *port
+    route:
+      app:
+        # A tile on Homepage (default/homepage).
+        annotations:
+          gethomepage.dev/enabled: "true"
+          gethomepage.dev/group: Apps
+          gethomepage.dev/name: Nogon
+          gethomepage.dev/description: Search visited pages
+          gethomepage.dev/icon: hister.png
+        hostnames:
+          - nogon.internal.${SECRET_DOMAIN}
+        parentRefs:
+          - name: traefik-gateway
+            namespace: traefik
+            sectionName: internal
+        rules:
+          - backendRefs:
+              - identifier: app
+                port: *port
+    persistence:
+      # The index, the database and the settings saved in the web UI.
+      data:
+        type: hostPath
+        hostPath: /opt/nogon
+        hostPathType: DirectoryOrCreate
+        globalMounts:
+          - path: /data
+      tmp:
+        type: emptyDir
+        globalMounts:
+          - path: /tmp

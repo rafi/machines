@@ -1,0 +1,93 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
+# https://readeck.org/en/docs/configuration
+# Secret readeck-env (READECK_SECRET_KEY): `just kube secrets readeck`.
+# On the LAN and the tailnet only. Readeck has its own accounts, the first
+# one created is the admin, and the extension and apps use API tokens.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: readeck
+spec:
+  chartRef:
+    kind: OCIRepository
+    name: readeck
+  interval: 1h
+  values:
+    controllers:
+      readeck:
+        annotations:
+          reloader.stakater.com/auto: "true"
+        strategy: Recreate
+        # The image runs as root. /opt/readeck on the node must be owned by
+        # 1000:1000 (fsGroup doesn't chown a hostPath).
+        pod:
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+        containers:
+          app:
+            image:
+              repository: codeberg.org/readeck/readeck
+              tag: 0.23.6@sha256:1bc8b0ad2c43fff8bababce4b586e5eaa1a0ad835abdbfadeeaef3330956d90d
+            env:
+              # The image sets an empty port.
+              READECK_SERVER_PORT: &port 8000
+              READECK_SERVER_BASE_URL: https://readeck.internal.${SECRET_DOMAIN}
+              READECK_LOG_FORMAT: text
+            envFrom:
+              - secretRef:
+                  name: readeck-env
+            probes:
+              liveness:
+                enabled: true
+              readiness:
+                enabled: true
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: { drop: ["ALL"] }
+            resources:
+              requests:
+                cpu: 10m
+                memory: 64Mi
+              limits:
+                memory: 512Mi
+    service:
+      app:
+        ports:
+          http:
+            port: *port
+    route:
+      app:
+        # A tile on Homepage (default/homepage).
+        annotations:
+          gethomepage.dev/enabled: "true"
+          gethomepage.dev/group: Apps
+          gethomepage.dev/name: Readeck
+          gethomepage.dev/description: Read later and bookmarks
+          gethomepage.dev/icon: readeck.png
+        hostnames:
+          - readeck.internal.${SECRET_DOMAIN}
+        parentRefs:
+          - name: traefik-gateway
+            namespace: traefik
+            sectionName: internal
+        rules:
+          - backendRefs:
+              - identifier: app
+                port: *port
+    persistence:
+      # The image's working directory: config.toml, the SQLite database and
+      # the saved articles.
+      data:
+        type: hostPath
+        hostPath: /opt/readeck
+        hostPathType: DirectoryOrCreate
+        globalMounts:
+          - path: /readeck
+      tmp:
+        type: emptyDir
+        globalMounts:
+          - path: /tmp

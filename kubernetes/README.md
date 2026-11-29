@@ -43,8 +43,8 @@ kubectl get nodes
 ### 3. Secrets and Flux
 
 Before the first start, create the hostPath directories of the apps that
-run as 1000:1000 (slskd, LLDAP, Atuin, Memos, the CrowdSec web UI):
-`ssh <node> sudo install -d -o 1000 -g 1000 /opt/slskd /opt/lldap /opt/atuin /opt/memos /opt/crowdsec-web-ui`.
+run as 1000:1000 (slskd, LLDAP, Atuin, Memos, Nogon, Readeck, the CrowdSec web UI):
+`ssh <node> sudo install -d -o 1000 -g 1000 /opt/slskd /opt/lldap /opt/atuin /opt/memos /opt/nogon /opt/readeck /opt/crowdsec-web-ui`.
 
 ```sh
 just kube bootstrap   # just kube secrets, then Flux Operator + FluxInstance (helm)
@@ -78,7 +78,9 @@ and 6 monthly; a failed run is reported on Telegram. It holds:
 - `/opt/lldap` (LLDAP's users and groups);
 - `/opt/atuin` (Atuin's SQLite database, copied live; its clients also keep
   their whole history);
-- `/opt/memos` (Memos' local attachments).
+- `/opt/memos` (Memos' local attachments);
+- `/opt/nogon` (Nogon's index of visited pages, copied live);
+- `/opt/readeck` (Readeck's SQLite database and saved articles, copied live).
 
 Not backed up, and started over on a rebuild: slskd's shared media,
 CrowdSec (its bans rebuild themselves; the web UI's settings), Prometheus's
@@ -105,8 +107,9 @@ just kube restic dump latest /dump/memos.dump > /tmp/memos.dump
 kubectl -n db exec -i postgres-1 -c postgres -- \
   pg_restore --clean --if-exists --no-owner --role=memos -d memos < /tmp/memos.dump
 
-# A hostPath app: app=slskd, app=atuin or app=memos with ns=default, or
-# app=lldap ns=auth (LLDAP's key_seed in pass must be the backup's).
+# A hostPath app: app=slskd, app=atuin, app=memos, app=nogon or app=readeck
+# with ns=default, or app=lldap ns=auth (LLDAP's key_seed in pass must be
+# the backup's).
 kubectl -n $ns scale deploy/$app --replicas=0
 just kube restic restore latest --include /data/$app --target /tmp/restore
 rsync -a --chown=1000:1000 --rsync-path='sudo rsync' /tmp/restore/data/$app/ <node>:/opt/$app/
@@ -167,7 +170,7 @@ upgrade is retried twice and rolled back (`cluster-apps`,
 
 Routes attached to the Gateway's `internal` listener answer only at
 `<app>.internal.<domain>`, on port 443 of every node address: a hostPort
-on Traefik's pod, not the server. Memos is one. Two things outside git
+on Traefik's pod, not the server. Memos, Nogon and Readeck use it. Two things outside git
 make the names reach it:
 
 - **DNS:** a DNS-only Cloudflare record `*.internal.<domain>` → the node's
@@ -201,7 +204,7 @@ kubectl -n flux-system get fluxinstance flux
   to be `$${`.
 - **A changed Secret isn't picked up:** pods read Secrets at start. Reloader
   restarts those annotated `reloader.stakater.com/auto: "true"` (miniflux,
-  memos, slskd, rathole-client, lldap, authelia, crowdsec-web-ui; authelia also on
+  memos, nogon, readeck, slskd, rathole-client, lldap, authelia, crowdsec-web-ui; authelia also on
   its ConfigMap), and CrowdSec's LAPI and Traefik on their CrowdSec Secrets.
   Alertmanager reads its Telegram Secret at each send. Anything else:
   `kubectl -n <ns> rollout restart deploy/<app>`.

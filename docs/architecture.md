@@ -102,8 +102,8 @@ flowchart LR
 6. **Internal hosts skip the server.** Traefik's `internal` listener
    answers `*.internal.<domain>` on port 443 of every node address (a
    hostPort), for the LAN and, through the node's Tailscale subnet route,
-   the tailnet. A route picks it with `sectionName: internal`. Memos is
-   the only one. Setup:
+   the tailnet. A route picks it with `sectionName: internal`: Memos,
+   Nogon and Readeck. Setup:
    [Internal hosts](../kubernetes/README.md#internal-hosts-lan-and-tailnet).
 
 ### Soulseek
@@ -129,11 +129,11 @@ shared by the server and the cluster; see
 | Ingress | [Traefik] implementing the [Gateway API]; its `websecure` listener terminates TLS for every public host, its `internal` listener for `*.internal.<domain>` (LAN and tailnet only), both with the wildcard certificate |
 | Certificates | [cert-manager]: `<domain>`, `*.<domain>` and `*.internal.<domain>` from Let's Encrypt, DNS-01 on Cloudflare with a token limited to the zone's DNS |
 | Database | [CloudNativePG] operator and one Postgres cluster |
-| Apps | [app-template] HelmReleases: miniflux, slskd, [Atuin] sync server (`atuin.<domain>`, its own accounts, no Authelia), [Memos] (`memos.internal.<domain>`, its own accounts, data in Postgres), rathole client, [LLDAP], [Authelia] (storage in Postgres), [CrowdSec web UI] (`crowdsec.<domain>`), [Homepage] (`home.<domain>/`, behind Authelia: a tile per HTTPRoute annotated `gethomepage.dev/enabled`, with its pods' status, through a read-only ClusterRole; a Cluster health tile of Prometheus queries: firing alerts, Flux objects not ready, failed probes, last backup; links to the repo and providers; search, weather at the browser's location, clock); echo from its own chart |
+| Apps | [app-template] HelmReleases: miniflux, slskd, [Atuin] sync server (`atuin.<domain>`, its own accounts, no Authelia), [Memos] (`memos.internal.<domain>`, its own accounts, data in Postgres), [Nogon] (`nogon.internal.<domain>`, full-text search of visited pages, its access token), [Readeck] (`readeck.internal.<domain>`, read later and bookmarks, its own accounts), rathole client, [LLDAP], [Authelia] (storage in Postgres), [CrowdSec web UI] (`crowdsec.<domain>`), [Homepage] (`home.<domain>/`, behind Authelia: a tile per HTTPRoute annotated `gethomepage.dev/enabled`, with its pods' status, through a read-only ClusterRole; a Cluster health tile of Prometheus queries: firing alerts, Flux objects not ready, failed probes, last backup; links to the repo and providers; search, weather at the browser's location, clock); echo from its own chart |
 | Security | [CrowdSec] agent and LAPI from CrowdSec's chart; Traefik's [bouncer plugin][crowdsec-bouncer], fetched from GitHub at its pinned tag when Traefik starts |
 | Operations | [Reloader] restarts pods when their Secrets change; [Renovate] opens update PRs; CI runs `just kube check`; Flux errors go to Alertmanager, which sends them to Telegram |
 | Monitoring | [kube-prometheus-stack] in `o11y`: Prometheus (14 days, 10Gi `local-path`), Alertmanager (to Telegram), kube-state-metrics, node-exporter, Grafana (default dashboards, no persistence); `grafana.`, `prometheus.` and `alertmanager.<domain>` behind Authelia, Grafana logging in Authelia's user (auth proxy) and only for `lldap_admin`; the k3s-embedded control plane (API server, scheduler, controller-manager, proxy) is not scraped, and there is no etcd (SQLite). Flux readiness rules in `kube-prometheus-stack-rules`; [blackbox-exporter] probes the server from home; [Gatus] on the server watches the cluster from outside |
-| Backups | Nightly [restic] CronJob: `pg_dump`s of miniflux, authelia and memos, `/opt/slskd`, `/opt/lldap`, `/opt/atuin` and `/opt/memos`, encrypted on the node, to Backblaze B2 |
+| Backups | Nightly [restic] CronJob: `pg_dump`s of miniflux, authelia and memos, `/opt/slskd`, `/opt/lldap`, `/opt/atuin`, `/opt/memos`, `/opt/nogon` and `/opt/readeck`, encrypted on the node, to Backblaze B2 |
 
 The FluxInstance makes Flux sync [`kubernetes/flux/cluster`](../kubernetes/flux/cluster), whose `cluster-apps`
 Kustomization applies every namespace in
@@ -157,7 +157,7 @@ flowchart LR
   gw["gateway-api"] --> traefik --> fa["forward-auth"] --> echo & slskd & miniflux & lldap & webui["crowdsec-web-ui"] & kps["kube-prometheus-stack"] & homepage
   kps --> rules["kube-prometheus-stack-rules"] & bbe["blackbox-exporter"]
   crowdsec --> webui
-  traefik --> redirects & atuin & memos
+  traefik --> redirects & atuin & memos & nogon & readeck
   cnpg["cloudnative-pg"] --> postgres --> miniflux & authelia & memos
   lldap --> authelia
   traefik --> authelia
@@ -286,6 +286,8 @@ host is an argument (an SSH alias works), the port comes from `pass`.
 [k3s]: https://k3s.io
 [LLDAP]: https://github.com/lldap/lldap
 [Memos]: https://usememos.com
+[Nogon]: https://nogon.eu
+[Readeck]: https://readeck.org
 [shadowsocks-rust]: https://github.com/shadowsocks/shadowsocks-rust
 [sslocal]: https://github.com/shadowsocks/shadowsocks-rust#sslocal
 [onedr0p/home-ops]: https://github.com/onedr0p/home-ops

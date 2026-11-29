@@ -1,7 +1,8 @@
 ---
 # yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
 # Nightly encrypted backup of the miniflux, authelia and memos databases,
-# /opt/slskd, /opt/lldap, /opt/atuin and /opt/memos to B2.
+# /opt/slskd, /opt/lldap, /opt/atuin, /opt/memos, /opt/nogon and
+# /opt/readeck to B2.
 # Secret restic-env: `just kube secrets restic`. Restores: kubernetes/README.md.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -23,7 +24,7 @@ spec:
           backoffLimit: 0
           successfulJobsHistory: 3
           failedJobsHistory: 3
-        # /opt/slskd, /opt/lldap and /opt/atuin are owned by 1000:1000 (the apps' user).
+        # The hostPaths are owned by 1000:1000 (the apps' user).
         pod:
           securityContext:
             runAsUser: 1000
@@ -159,6 +160,24 @@ spec:
           restic:
             app:
               - path: /data/memos
+                readOnly: true
+      nogon:
+        type: hostPath
+        hostPath: /opt/nogon
+        hostPathType: Directory
+        advancedMounts:
+          restic:
+            app:
+              - path: /data/nogon
+                readOnly: true
+      readeck:
+        type: hostPath
+        hostPath: /opt/readeck
+        hostPathType: Directory
+        advancedMounts:
+          restic:
+            app:
+              - path: /data/readeck
                 readOnly: true
       tmp:
         type: emptyDir
