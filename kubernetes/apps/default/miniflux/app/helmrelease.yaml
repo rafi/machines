@@ -26,6 +26,9 @@ spec:
               BASE_URL: https://home.${SECRET_DOMAIN}/miniflux
               CREATE_ADMIN: "1"
               RUN_MIGRATIONS: "1"
+              # Integrations refuse private addresses by default, and Readeck
+              # is reached at its in-cluster Service.
+              INTEGRATION_ALLOW_PRIVATE_NETWORKS: "1"
             envFrom:
               - secretRef:
                   name: miniflux-env
