@@ -64,6 +64,12 @@ access_control:
       policy: one_factor
     - domain: grafana.${SECRET_DOMAIN}
       policy: deny
+    # ttyd is a shell on the laptop: LLDAP admins only.
+    - domain: tty.${SECRET_DOMAIN}
+      subject: group:lldap_admin
+      policy: one_factor
+    - domain: tty.${SECRET_DOMAIN}
+      policy: deny
 
 authentication_backend:
   password_reset:

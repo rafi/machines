@@ -187,6 +187,34 @@ make the names reach it:
 
 Check from a LAN or tailnet device: `curl -sI https://memos.internal.<domain>/healthz`.
 
+## ttyd on a laptop (`tty.<domain>`)
+
+`tty.<domain>` is a [ttyd](https://github.com/tsl0922/ttyd) web terminal for
+a laptop's tmux session, behind Authelia (LLDAP admins). The
+route's Service has no pod: its endpoint is the node's pod-network address
+`10.42.0.1` (k3s's default; check `ip -4 addr show cni0`), port 7681.
+
+`just ttyd serve` on a laptop starts ttyd on its loopback and opens
+`ssh -R 10.42.0.1:7681:127.0.0.1:7681` to the node, the same way `just moshi
+login` reaches it (through the server). Stop it with Ctrl-C. Any laptop
+works, one at a time: while one forward is up, a second `serve` fails.
+
+ttyd runs with `-H Remote-User` ([Auth Proxy][ttyd-auth]): it trusts any
+request carrying that header, which Traefik overwrites with Authelia's
+answer. So the forward must listen on the pod bridge only, never on the
+node's LAN address, and nothing else in the cluster may be trusted to reach
+it. One-time, on the node, so that a client may pick the listen address:
+
+```sh
+echo 'GatewayPorts clientspecified' | sudo tee /etc/ssh/sshd_config.d/ttyd.conf
+sudo systemctl reload ssh
+```
+
+The node's sshd must allow remote forwarding (`AllowTcpForwarding` is
+`yes` by default). Without a session, the page answers 502.
+
+[ttyd-auth]: https://github.com/tsl0922/ttyd/wiki/Auth-Proxy
+
 ## Troubleshooting
 
 ```sh

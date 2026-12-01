@@ -19,6 +19,9 @@ mod server 'server'
 # osewa and Moshi on this machine: `just moshi`
 mod moshi 'moshi.just'
 
+# ttyd on this machine: `just ttyd`
+mod ttyd 'ttyd.just'
+
 _default:
 	@just --list --unsorted
 

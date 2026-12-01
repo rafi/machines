@@ -14,3 +14,4 @@ resources:
   - ./readeck/ks.yaml
   - ./redirects/ks.yaml
   - ./slskd/ks.yaml
+  - ./ttyd/ks.yaml

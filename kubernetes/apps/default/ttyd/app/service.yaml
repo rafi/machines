@@ -1,0 +1,32 @@
+---
+# ttyd runs on a laptop, not in the cluster: a Service without a selector
+# whose only endpoint is the node's pod-network address (the cni0 bridge,
+# k3s's default pod CIDR 10.42.0.0/24). A laptop's `just ttyd serve` opens
+# an SSH remote forward to the node that listens there, so the port is
+# reachable from pods and not from the LAN.
+# ttyd trusts the Remote-User header Authelia sets, so nothing else may reach
+# it: see kubernetes/README.md.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ttyd
+spec:
+  ports:
+    - name: http
+      port: 7681
+      protocol: TCP
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: ttyd
+  labels:
+    kubernetes.io/service-name: ttyd
+addressType: IPv4
+ports:
+  - name: http
+    port: 7681
+    protocol: TCP
+endpoints:
+  - addresses:
+      - 10.42.0.1
