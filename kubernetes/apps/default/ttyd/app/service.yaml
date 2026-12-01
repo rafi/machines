@@ -30,3 +30,7 @@ ports:
 endpoints:
   - addresses:
       - 10.42.0.1
+    # Traefik's Gateway provider skips an endpoint with no `ready` condition,
+    # and nothing sets one on a hand-written EndpointSlice.
+    conditions:
+      ready: true

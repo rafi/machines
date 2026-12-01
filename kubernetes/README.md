@@ -207,7 +207,7 @@ it. One-time, on the node, so that a client may pick the listen address:
 
 ```sh
 echo 'GatewayPorts clientspecified' | sudo tee /etc/ssh/sshd_config.d/ttyd.conf
-sudo systemctl reload ssh
+sudo systemctl reload sshd   # the unit is `ssh` on Debian and Ubuntu
 ```
 
 The node's sshd must allow remote forwarding (`AllowTcpForwarding` is
