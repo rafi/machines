@@ -203,10 +203,13 @@ ttyd runs with `-H Remote-User` ([Auth Proxy][ttyd-auth]): it trusts any
 request carrying that header, which Traefik overwrites with Authelia's
 answer. So the forward must listen on the pod bridge only, never on the
 node's LAN address, and nothing else in the cluster may be trusted to reach
-it. One-time, on the node, so that a client may pick the listen address:
+it. One-time, on the node, so that a client may pick the listen address
+(in `sshd_config` itself: a drop-in is ignored when the file has no
+`Include /etc/ssh/sshd_config.d/*.conf` line):
 
 ```sh
-echo 'GatewayPorts clientspecified' | sudo tee /etc/ssh/sshd_config.d/ttyd.conf
+echo 'GatewayPorts clientspecified' | sudo tee -a /etc/ssh/sshd_config
+sudo sshd -t
 sudo systemctl reload sshd   # the unit is `ssh` on Debian and Ubuntu
 ```
 

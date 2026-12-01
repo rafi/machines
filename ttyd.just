@@ -22,20 +22,15 @@ _default:
 serve target='':
 	#!/usr/bin/env bash
 	set -euo pipefail
-	command -v ttyd >/dev/null || { echo >&2 "ttyd is not installed (brew install ttyd)"; exit 1; }
-	command -v tmux >/dev/null || { echo >&2 "tmux is not installed (brew install tmux)"; exit 1; }
 	tmux has-session 2>/dev/null || { echo >&2 "no tmux session to attach to: start one first"; exit 1; }
-	target="{{ target }}"
-	if [ -z "$target" ]; then
-		# Plain assignment, so a pass failure stops the script.
-		domain=$(pass show secretspec/machines/default/SECRET_DOMAIN | head -1)
-		target="ssh://$USER@s.$domain:443"
-	fi
-	ttyd -i 127.0.0.1 -p 7681 -H Remote-User -W -O tmux attach &
+	ttyd -i 127.0.0.1 -p 7681 -H Remote-User \
+		-t fontSize=20 -t "fontFamily=PragmataPro Mono Liga" \
+		-t enableSixel=true \
+		-O tmux attach &
 	trap 'kill "$!" 2>/dev/null || true' EXIT
 	# 10.42.0.1 is the node's pod-network address: the remote forward must
 	# not listen on the node's LAN address. The keepalive frees the node's
 	# port soon after this laptop sleeps or leaves the network.
 	echo "Serving at tty.<domain>. Ctrl-C to stop."
-	ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-		-R 10.42.0.1:7681:127.0.0.1:7681 "$target"
+	ssh -N -o ControlMaster=no -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+		-R 10.42.0.1:7681:127.0.0.1:7681 {{ target }}
