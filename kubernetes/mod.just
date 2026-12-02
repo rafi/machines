@@ -179,8 +179,9 @@ diff base='origin/master' *flags: _settings
 	tmp=$(mktemp -d)
 	trap 'git worktree remove --force "$tmp"' EXIT
 	git worktree add -q --detach "$tmp" '{{ base }}'
-	# A base older than .krmignore would read its secrets/ templates.
-	cp .krmignore "$tmp/kubernetes/.krmignore"
+	# A base older than .krmignore would read its secrets/ templates, and
+	# one older than .sourceignore would fail the diff (see that file).
+	cp .krmignore .sourceignore "$tmp/kubernetes/"
 	flate diff all --path-orig "$tmp/kubernetes" {{ flate_flags }} {{ flags }}
 
 # Force Flux to pull and apply now.

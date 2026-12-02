@@ -1,0 +1,5 @@
+# Flux leaves these out of the source. Since flate 0.8.1, a diff that also
+# changes a file like these fails: the changed releases' sources are
+# reported "not found". Flux never applies them.
+/*.md
+/*.just
