@@ -58,7 +58,7 @@ spec:
     # Remote-Groups to roles, so every user is Admin and Authelia lets only
     # lldap_admin through (authelia's access_control). The chart's default
     # dashboards and its Prometheus and Alertmanager data sources stay on;
-    # no persistence, dashboards come from ConfigMaps.
+    # no persistence, dashboards come from ConfigMaps and the downloads below.
     grafana:
       enabled: true
       grafana.ini:
@@ -125,6 +125,46 @@ spec:
                 group: traefik.io
                 kind: Middleware
                 name: authelia
+      # Community dashboards in the Community folder, downloaded by an init
+      # container at every start. Pinned by hand: Renovate doesn't track
+      # grafana.com revisions or these URLs. Flux's need the PodMonitor in
+      # ../rules. Each picks its data source with its own variable.
+      dashboardProviders:
+        dashboardproviders.yaml:
+          apiVersion: 1
+          providers:
+            - name: community
+              orgId: 1
+              folder: Community
+              type: file
+              disableDeletion: true
+              editable: false
+              options:
+                path: /var/lib/grafana/dashboards/community
+      dashboards:
+        community:
+          node-exporter-full:
+            gnetId: 1860
+            revision: 46
+          flux-cluster:
+            url: https://raw.githubusercontent.com/fluxcd/flux2-monitoring-example/7ab65dc8b90f7a6751d88f18bbb4e1bee33bf334/monitoring/configs/dashboards/cluster.json
+          flux-control-plane:
+            url: https://raw.githubusercontent.com/fluxcd/flux2-monitoring-example/7ab65dc8b90f7a6751d88f18bbb4e1bee33bf334/monitoring/configs/dashboards/control-plane.json
+          k8s-views-global:
+            url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v3.1.0/dashboards/k8s-views-global.json
+          k8s-views-namespaces:
+            url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v3.1.0/dashboards/k8s-views-namespaces.json
+          k8s-views-nodes:
+            url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v3.1.0/dashboards/k8s-views-nodes.json
+          k8s-views-pods:
+            url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v3.1.0/dashboards/k8s-views-pods.json
+      downloadDashboards:
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 64Mi
 
     prometheusOperator:
       admissionWebhooks:
