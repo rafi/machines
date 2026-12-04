@@ -33,6 +33,8 @@ subst() {
 # \ " ` $ escaped (the only escapes systemd undoes inside quotes).
 # Usage: env_systemd <env.sh> > .env
 env_systemd() (
+	# Tracing would print every value.
+	set +x
 	load_env "$1"
 	for k in $(env_keys "$1"); do
 		v=${!k}

@@ -16,6 +16,9 @@ _default:
 [script]
 apply host *apps:
 	. "{{ root }}/server/render.sh"
+	# Trace every step. Rendered values stay out of it: load_env and
+	# env_systemd pause tracing while they hold them.
+	set -x
 	# Subshell: the EXIT trap removes the rendered values even on failure.
 	deploy() (
 		test -z "{{ apps }}" || [[ " {{ apps }} " == *" $1 "* ]] || exit 0
@@ -31,7 +34,7 @@ apply host *apps:
 			crane export --platform linux/amd64 "ghcr.io/twin/gatus:$GATUS_VERSION" - \
 				| tar -x -C "$tmp" gatus
 		fi
-		rsync -hlrtWxz "$tmp/" "{{ host }}:/tmp/$app/"
+		rsync -hlrtWxzP "$tmp/" "{{ host }}:/tmp/$app/"
 		cat "{{ root }}/server/functions.sh" "$app/installer.sh" | ssh {{ host }} "${*:2}" sh -s
 	)
 	deploy rathole-server
