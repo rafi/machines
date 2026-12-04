@@ -1,0 +1,25 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/monitoring.coreos.com/prometheusrule_v1.json
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: recyclarr
+spec:
+  groups:
+    - name: recyclarr
+      rules:
+        # A job's series starts at 1 when it first fails, which increase()
+        # can't see, so a series that didn't exist a day ago counts too.
+        - alert: RecyclarrSyncFailed
+          expr: |
+            increase(recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status=~"failed|partial"}[1d]) > 0
+            or (
+              recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status=~"failed|partial"}
+              unless recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status=~"failed|partial"} offset 1d
+            )
+          labels:
+            severity: warning
+          annotations:
+            summary: >-
+              A Recyclarr sync ended {{ $labels.recyclarr_sync_job_status }} in the last day.
+              kubectl -n default logs deploy/recyclarr

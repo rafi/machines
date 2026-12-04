@@ -13,6 +13,7 @@ resources:
   - ./miniflux/ks.yaml
   - ./nogon/ks.yaml
   - ./readeck/ks.yaml
+  - ./recyclarr/ks.yaml
   - ./redirects/ks.yaml
   - ./slskd/ks.yaml
   - ./ttyd/ks.yaml

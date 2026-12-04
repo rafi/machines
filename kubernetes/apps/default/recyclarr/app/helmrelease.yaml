@@ -1,0 +1,114 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/helm.toolkit.fluxcd.io/helmrelease_v2.json
+# https://recyclarr.dev/guide/installation/kubernetes/
+# Secret recyclarr-env (its API key, Sonarr's and Radarr's URLs and keys):
+# `just kube secrets recyclarr`.
+# Syncs TRaSH Guides profiles, custom formats and naming into Sonarr and Radarr
+# on the seedbox. No route: its API is for the CLI in the pod
+# (`kubectl -n default exec deploy/recyclarr -- recyclarr sync --preview`).
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: recyclarr
+spec:
+  chartRef:
+    kind: OCIRepository
+    name: recyclarr
+  interval: 1h
+  values:
+    apiKey:
+      existingSecret: recyclarr-env
+      existingSecretKey: RECYCLARR_API_KEY
+    # The chart blanks the RECYCLARR_API_KEY this also loads, so only the
+    # key file counts.
+    envFrom:
+      - secretRef:
+          name: recyclarr-env
+    deploymentAnnotations:
+      reloader.stakater.com/auto: "true"
+    settings:
+      content: |
+        server:
+          schedule:
+            cron: 0 5 * * *
+          logging:
+            format: text
+            files: false
+    # Golden Rule HD blocks x265 in the 1080p profiles, as most of it is
+    # re-encoded. Golden Rule UHD blocks 2160p x265 without HDR or DV.
+    # Naming follows TRaSH's Plex formats.
+    configs:
+      files:
+        sonarr.yml: |
+          sonarr:
+            sonarr:
+              base_url: !env_var SONARR_URL
+              api_key: !env_var SONARR_API_KEY
+              quality_definition:
+                type: series
+              quality_profiles:
+                - trash_id: 72dae194fc92bf828f32cde7744e51a1 # WEB-1080p
+                  reset_unmatched_scores:
+                    enabled: true
+                - trash_id: d1498e7d189fbe6c7110ceaabb7473e6 # WEB-2160p
+                  reset_unmatched_scores:
+                    enabled: true
+              custom_format_groups:
+                add:
+                  - trash_id: 158188097a58d7687dee647e04af0da3 # [Optional] Golden Rule HD
+                    assign_scores_to:
+                      - trash_id: 72dae194fc92bf828f32cde7744e51a1
+                  - trash_id: e3f37512790f00d0e89e54fe5e790d1c # [Optional] Golden Rule UHD
+                    assign_scores_to:
+                      - trash_id: d1498e7d189fbe6c7110ceaabb7473e6
+                  - trash_id: 74aff4168620ed49dcc67e92b2c2a5b4 # [Optional] Language Profiles
+                  - trash_id: 85fae4a2294965b75710ef2989c850eb # [Streaming Services] HD/UHD boost
+                  - trash_id: 59c3af66780d08332fdc64e68297098f # [Unwanted] Unwanted Formats
+              media_naming:
+                series: plex-tvdb
+                season: default
+                episodes:
+                  rename: true
+                  standard: default
+                  daily: default
+                  anime: default
+        radarr.yml: |
+          radarr:
+            radarr:
+              base_url: !env_var RADARR_URL
+              api_key: !env_var RADARR_API_KEY
+              quality_definition:
+                type: movie
+              quality_profiles:
+                - trash_id: d1d67249d3890e49bc12e275d989a7e9 # HD Bluray + WEB
+                  reset_unmatched_scores:
+                    enabled: true
+                - trash_id: 64fb5f9858489bdac2af690e27c8f42f # UHD Bluray + WEB
+                  reset_unmatched_scores:
+                    enabled: true
+              custom_format_groups:
+                add:
+                  - trash_id: f8bf8eab4617f12dfdbd16303d8da245 # [Optional] Golden Rule HD
+                    assign_scores_to:
+                      - trash_id: d1d67249d3890e49bc12e275d989a7e9
+                  - trash_id: ff204bbcecdd487d1cefcefdbf0c278d # [Optional] Golden Rule UHD
+                    assign_scores_to:
+                      - trash_id: 64fb5f9858489bdac2af690e27c8f42f
+                  - trash_id: a3ac6af01d78e4f21fcb75f601ac96df # [Unwanted] Unwanted Formats
+              media_naming:
+                folder: plex-tmdb
+                movie:
+                  rename: true
+                  standard: plex-tmdb
+    persistence:
+      # A hostPath volume (storage.yaml), backed up from /opt/recyclarr.
+      state:
+        existingClaim: recyclarr-state
+    serviceMonitor:
+      enabled: true
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+      limits:
+        memory: 512Mi

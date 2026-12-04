@@ -5,9 +5,9 @@
 # (copied live: lldap rarely writes), atuin's at /data/atuin (copied live: a
 # sync at 04:00 is rare, and its clients keep all history and upload what the
 # server lacks), memos' local attachments at /data/memos, and Nogon's index
-# at /data/nogon, Readeck's database and articles at /data/readeck and
-# Immich's photos at /data/immich (all copied live: a write at 04:00 is
-# rare).
+# at /data/nogon, Readeck's database and articles at /data/readeck,
+# Immich's photos at /data/immich and Recyclarr's sync state at
+# /data/recyclarr (all copied live: a write at 04:00 is rare).
 # restic encrypts with RESTIC_PASSWORD before anything leaves the node.
 # Any failure is sent to Telegram and fails the Job.
 set -u
@@ -35,7 +35,7 @@ restic backup --host "$host" \
 	--exclude /data/immich/thumbs --exclude /data/immich/encoded-video \
 	--exclude /data/immich/backups \
 	/dump /data/slskd /data/lldap /data/atuin /data/memos /data/nogon /data/readeck \
-	/data/immich \
+	/data/immich /data/recyclarr \
 	|| fail "restic backup"
 restic forget --host "$host" --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune \
 	|| fail "restic forget"

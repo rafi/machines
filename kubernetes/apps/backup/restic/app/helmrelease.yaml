@@ -2,7 +2,7 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
 # Nightly encrypted backup of the miniflux, authelia, memos and immich
 # databases, /opt/slskd, /opt/lldap, /opt/atuin, /opt/memos, /opt/nogon,
-# /opt/readeck and /opt/immich to B2.
+# /opt/readeck, /opt/immich and /opt/recyclarr to B2.
 # Secret restic-env: `just kube secrets restic`. Restores: kubernetes/README.md.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -206,6 +206,15 @@ spec:
           restic:
             app:
               - path: /data/immich
+                readOnly: true
+      recyclarr:
+        type: hostPath
+        hostPath: /opt/recyclarr
+        hostPathType: Directory
+        advancedMounts:
+          restic:
+            app:
+              - path: /data/recyclarr
                 readOnly: true
       tmp:
         type: emptyDir

@@ -1,0 +1,32 @@
+---
+# The chart takes only a claim for its state, and the backup reads
+# /opt/recyclarr from the node: this volume binds that hostPath to the claim.
+# /opt/recyclarr must be owned by 1000:1000 on the node.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: recyclarr-state
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: default
+    name: recyclarr-state
+  hostPath:
+    path: /opt/recyclarr
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: recyclarr-state
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ""
+  volumeName: recyclarr-state
+  resources:
+    requests:
+      storage: 1Gi

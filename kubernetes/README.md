@@ -43,9 +43,9 @@ kubectl get nodes
 ### 3. Secrets and Flux
 
 Before the first start, create the hostPath directories of the apps that
-run as 1000:1000 (slskd, LLDAP, Atuin, Memos, Nogon, Readeck, Immich, the
-CrowdSec web UI):
-`ssh <node> sudo install -d -o 1000 -g 1000 /opt/slskd /opt/lldap /opt/atuin /opt/memos /opt/nogon /opt/readeck /opt/immich /opt/immich-ml /opt/crowdsec-web-ui`.
+run as 1000:1000 (slskd, LLDAP, Atuin, Memos, Nogon, Readeck, Immich,
+Recyclarr, the CrowdSec web UI):
+`ssh <node> sudo install -d -o 1000 -g 1000 /opt/slskd /opt/lldap /opt/atuin /opt/memos /opt/nogon /opt/readeck /opt/immich /opt/immich-ml /opt/recyclarr /opt/crowdsec-web-ui`.
 
 ```sh
 just kube bootstrap   # just kube secrets, then Flux Operator + FluxInstance (helm)
@@ -60,7 +60,8 @@ enforced by `dependsOn`:
 
 - gateway-api → traefik;
 - traefik and the `o11y` forward-auth → kube-prometheus-stack →
-  kube-prometheus-stack-rules, blackbox-exporter and `flux-system`'s alerts;
+  kube-prometheus-stack-rules, blackbox-exporter, recyclarr and
+  `flux-system`'s alerts;
 - cloudnative-pg → postgres → miniflux, memos, immich and authelia (which
   also waits for lldap);
 - crowdsec → its web UI;
@@ -88,6 +89,8 @@ and 6 monthly; a failed run is reported on Telegram. It holds:
   All), and without `backups/`. Turn Immich's own database dumps off in
   Administration, Settings, Database Dump Settings: they need a superuser,
   which the immich role isn't.
+- `/opt/recyclarr` (which Sonarr and Radarr items Recyclarr created, copied
+  live: it syncs at 05:00). Without it, Recyclarr adopts them again by name.
 
 Not backed up, and started over on a rebuild: slskd's shared media,
 CrowdSec (its bans rebuild themselves; the web UI's settings), Prometheus's
@@ -122,8 +125,8 @@ just kube restic dump latest /dump/immich.dump > /tmp/immich.dump
 kubectl -n db exec -i postgres-1 -c postgres -- \
   pg_restore --clean --if-exists --no-owner --role=immich -d immich < /tmp/immich.dump
 
-# A hostPath app: app=slskd, app=atuin, app=memos, app=nogon, app=readeck or
-# app=immich with ns=default, or app=lldap ns=auth (LLDAP's key_seed in pass
+# A hostPath app: app=slskd, app=atuin, app=memos, app=nogon, app=readeck,
+# app=immich or app=recyclarr with ns=default, or app=lldap ns=auth (LLDAP's key_seed in pass
 # must be the backup's).
 kubectl -n $ns scale deploy/$app --replicas=0
 just kube restic restore latest --include /data/$app --target /tmp/restore
@@ -254,7 +257,7 @@ kubectl -n flux-system get fluxinstance flux
   to be `$${`.
 - **A changed Secret isn't picked up:** pods read Secrets at start. Reloader
   restarts those annotated `reloader.stakater.com/auto: "true"` (miniflux,
-  memos, nogon, readeck, immich, slskd, rathole-client, lldap, authelia, crowdsec-web-ui; authelia also on
+  memos, nogon, readeck, immich, slskd, recyclarr, rathole-client, lldap, authelia, crowdsec-web-ui; authelia also on
   its ConfigMap), and CrowdSec's LAPI and Traefik on their CrowdSec Secrets.
   Alertmanager reads its Telegram Secret at each send. Anything else:
   `kubectl -n <ns> rollout restart deploy/<app>`.
