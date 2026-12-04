@@ -1,0 +1,181 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
+# https://docs.immich.app/install/environment-variables
+# Secret immich-env (DB_URL): `just kube secrets immich`.
+# Photos and videos. The database is immich in db/postgres, whose image
+# carries the VectorChord extension Immich needs. Valkey holds only the job
+# queue, so it keeps nothing on disk.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: immich
+spec:
+  chartRef:
+    kind: OCIRepository
+    name: immich
+  interval: 1h
+  values:
+    # /opt/immich and /opt/immich-ml are hostPaths, which fsGroup doesn't
+    # chown: they must be owned by 1000:1000 on the node.
+    defaultPodOptions:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+    controllers:
+      immich:
+        annotations:
+          reloader.stakater.com/auto: "true"
+        strategy: Recreate
+        containers:
+          app:
+            image:
+              repository: ghcr.io/immich-app/immich-server
+              tag: v3.4.2@sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd
+            env:
+              IMMICH_PORT: &port 2283
+              IMMICH_MACHINE_LEARNING_URL: http://immich-machine-learning:3003
+              REDIS_HOSTNAME: immich-valkey
+            envFrom:
+              - secretRef:
+                  name: immich-env
+            probes:
+              liveness: &probe
+                enabled: true
+                custom: true
+                spec:
+                  httpGet: &ping
+                    path: /api/server/ping
+                    port: *port
+                  timeoutSeconds: 5
+                  failureThreshold: 5
+              readiness: *probe
+              # Up to 5 minutes for the database migrations of an upgrade.
+              startup:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet: *ping
+                  periodSeconds: 10
+                  failureThreshold: 30
+            securityContext: &securityContext
+              allowPrivilegeEscalation: false
+              capabilities: { drop: ["ALL"] }
+            resources:
+              requests:
+                cpu: 100m
+                memory: 512Mi
+              # Thumbnails and video transcoding run in this container.
+              limits:
+                memory: 4Gi
+      machine-learning:
+        strategy: Recreate
+        containers:
+          app:
+            image:
+              repository: ghcr.io/immich-app/immich-machine-learning
+              tag: v3.4.2@sha256:739405742a79bd7447227c553bb62ed5491aa36acf00bc667af7f9c93b6fae91
+            probes:
+              liveness: &mlProbe
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /ping
+                    port: 3003
+                  timeoutSeconds: 5
+                  failureThreshold: 5
+              readiness: *mlProbe
+            securityContext: *securityContext
+            resources:
+              requests:
+                cpu: 100m
+                memory: 512Mi
+              # Smart search and face models, unloaded after 5 idle minutes.
+              limits:
+                memory: 4Gi
+      valkey:
+        containers:
+          app:
+            image:
+              repository: docker.io/valkey/valkey
+              tag: 9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+            args: ["--save", "", "--appendonly", "no"]
+            probes:
+              liveness:
+                enabled: true
+              readiness:
+                enabled: true
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: { drop: ["ALL"] }
+            resources:
+              requests:
+                cpu: 10m
+                memory: 16Mi
+              limits:
+                memory: 256Mi
+    service:
+      app:
+        controller: immich
+        ports:
+          http:
+            port: *port
+      machine-learning:
+        controller: machine-learning
+        ports:
+          http:
+            port: 3003
+      valkey:
+        controller: valkey
+        ports:
+          redis:
+            port: 6379
+    route:
+      app:
+        # A tile on Homepage (default/homepage).
+        annotations:
+          gethomepage.dev/enabled: "true"
+          gethomepage.dev/group: Apps
+          gethomepage.dev/name: Immich
+          gethomepage.dev/description: Photos
+          gethomepage.dev/icon: immich.png
+        hostnames:
+          - photos.${SECRET_DOMAIN}
+        parentRefs:
+          - name: traefik-gateway
+            namespace: traefik
+            sectionName: websecure
+        # No Authelia: the mobile apps call the API directly and log in with
+        # Immich's own accounts.
+        rules:
+          - backendRefs:
+              - identifier: app
+                port: *port
+    persistence:
+      # Originals (library/, upload/), profile pictures, and what Immich
+      # rebuilds from them (thumbs/, encoded-video/).
+      data:
+        type: hostPath
+        hostPath: /opt/immich
+        hostPathType: DirectoryOrCreate
+        advancedMounts:
+          immich:
+            app:
+              - path: /data
+      # Downloaded models, kept across restarts. Not backed up.
+      model-cache:
+        type: hostPath
+        hostPath: /opt/immich-ml
+        hostPathType: DirectoryOrCreate
+        advancedMounts:
+          machine-learning:
+            app:
+              - path: /cache
+      valkey-data:
+        type: emptyDir
+        advancedMounts:
+          valkey:
+            app:
+              - path: /data

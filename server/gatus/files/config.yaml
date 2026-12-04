@@ -85,6 +85,15 @@ endpoints:
     conditions: *site-conditions
     alerts: *site-alerts
 
+  - name: photos
+    group: sites
+    url: "https://photos.${SECRET_DOMAIN}"
+    interval: 1m
+    client: *site-client
+    headers: *site-headers
+    conditions: *site-conditions
+    alerts: *site-alerts
+
   # Also stands for prometheus. and alertmanager.: the same Authelia path.
   - name: grafana
     group: sites

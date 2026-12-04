@@ -1,8 +1,8 @@
 ---
 # yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
-# Nightly encrypted backup of the miniflux, authelia and memos databases,
-# /opt/slskd, /opt/lldap, /opt/atuin, /opt/memos, /opt/nogon and
-# /opt/readeck to B2.
+# Nightly encrypted backup of the miniflux, authelia, memos and immich
+# databases, /opt/slskd, /opt/lldap, /opt/atuin, /opt/memos, /opt/nogon,
+# /opt/readeck and /opt/immich to B2.
 # Secret restic-env: `just kube secrets restic`. Restores: kubernetes/README.md.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -89,6 +89,25 @@ spec:
                   secretKeyRef:
                     name: restic-env
                     key: MEMOS_PGPASSWORD
+            securityContext: *securityContext
+          # Same for the immich database: /dump/immich.dump.
+          dump-immich:
+            image:
+              repository: ghcr.io/cloudnative-pg/postgresql
+              tag: "16.15"
+            command:
+              - sh
+              - -c
+              - pg_dump --format=custom --compress=0 --file=/dump/immich.dump || rm -f /dump/immich.dump
+            env:
+              PGHOST: postgres-rw.db.svc.cluster.local
+              PGDATABASE: immich
+              PGUSER: immich
+              PGPASSWORD:
+                valueFrom:
+                  secretKeyRef:
+                    name: restic-env
+                    key: IMMICH_PGPASSWORD
             securityContext: *securityContext
         containers:
           app:
@@ -178,6 +197,15 @@ spec:
           restic:
             app:
               - path: /data/readeck
+                readOnly: true
+      immich:
+        type: hostPath
+        hostPath: /opt/immich
+        hostPathType: Directory
+        advancedMounts:
+          restic:
+            app:
+              - path: /data/immich
                 readOnly: true
       tmp:
         type: emptyDir

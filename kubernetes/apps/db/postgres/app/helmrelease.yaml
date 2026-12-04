@@ -18,14 +18,21 @@ spec:
   values:
     fullnameOverride: postgres
 
-    # The image is ghcr.io/cloudnative-pg/postgresql:<this>. Pinned so a chart
-    # update can't move it; Renovate raises it within 16.x (.renovaterc.json5).
-    # A new major needs a planned upgrade (and the backup's pg_dump with it).
+    # The chart's major only: the image is cluster.imageName.
     version:
-      # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/postgresql
-      postgresql: "16.15"
+      postgresql: "16"
 
     cluster:
+      # CloudNativePG's Postgres with pgvector and VectorChord, which Immich
+      # needs. Pinned so a chart update can't move it; Renovate raises the
+      # Postgres version within 16.x (.renovaterc.json5). A new VectorChord
+      # is a manual bump: `ALTER EXTENSION vchord UPDATE` and a reindex
+      # (kubernetes/README.md, Upgrades). A new Postgres major needs a planned
+      # upgrade (and the backup's pg_dump with it).
+      imageName: ghcr.io/tensorchord/cloudnative-vectorchord:16.15-1.1.1
+      postgresql:
+        shared_preload_libraries:
+          - vchord.so
       instances: 1
       # A PDB on a single instance would block node drains.
       enablePDB: false
@@ -60,6 +67,11 @@ spec:
           login: true
           passwordSecret:
             name: pg-memos
+        - name: immich
+          ensure: present
+          login: true
+          passwordSecret:
+            name: pg-immich
     databases:
       - name: miniflux
         owner: usrminiflux
@@ -67,6 +79,15 @@ spec:
         owner: authelia
       - name: memos
         owner: memos
+      # Immich isn't a superuser, so the operator creates its extensions.
+      # vchord needs vector, earthdistance needs cube.
+      - name: immich
+        owner: immich
+        extensions:
+          - name: vector
+          - name: vchord
+          - name: cube
+          - name: earthdistance
   # The chart doesn't expose smartShutdownTimeout. A smart shutdown waits for
   # clients to disconnect, but miniflux's and Authelia's pools never do, so
   # every restart (each image bump) sat out the default 180s. 15s still lets

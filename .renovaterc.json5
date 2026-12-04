@@ -2,7 +2,11 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   // Managers for Flux (HelmRelease, OCIRepository, GitRepository), images in
   // HelmRelease values, GitHub Actions pinned to digests, commit messages.
-  extends: ["github>home-operations/renovate-presets#12.0.0"],
+  // The cnpg preset reads the db/postgres image from `imageName`.
+  extends: [
+    "github>home-operations/renovate-presets#12.0.0",
+    "github>home-operations/renovate-presets//apps/cnpg.json5#12.0.0",
+  ],
   // The cluster and CI only: the server's versions are pinned in its
   // installers.
   ignorePaths: ["server/**"],
@@ -14,9 +18,17 @@
       matchPackageNames: ["/flux-operator$/", "/flux-instance$/"],
     },
     {
-      description: "Postgres 16: the db/postgres cluster's image and the backup's pg_dump",
+      description: "Postgres 16: the backup's pg_dump",
       matchDatasources: ["docker"],
       matchPackageNames: ["ghcr.io/cloudnative-pg/postgresql"],
+      allowedVersions: "/^16\\./",
+    },
+    {
+      // The tag is <postgres>-<vectorchord>: only the Postgres part moves.
+      // A new VectorChord needs `ALTER EXTENSION vchord UPDATE` and a reindex.
+      description: "Postgres 16: the db/postgres cluster's image",
+      matchDatasources: ["docker"],
+      matchPackageNames: ["ghcr.io/tensorchord/cloudnative-vectorchord"],
       allowedVersions: "/^16\\./",
     },
     // Labels by update type (defined in .github/labels.yaml)

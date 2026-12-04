@@ -144,6 +144,11 @@ spec:
           aliasHeadersStrategy: delete
           middlewares:
             - crowdsec@file
+        # Traefik's default 60s read timeout cuts off a large upload, such as
+        # a video from Immich's mobile app, on a slow uplink.
+        transport:
+          respondingTimeouts:
+            readTimeout: 600s
       # *.internal.<domain>: port 443 on every node address (the LAN and the
       # tailnet), DNAT'd to this pod by k3s' portmap CNI plugin. Clients
       # connect directly, so there is no PROXY header, and no bouncer since

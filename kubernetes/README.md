@@ -43,8 +43,9 @@ kubectl get nodes
 ### 3. Secrets and Flux
 
 Before the first start, create the hostPath directories of the apps that
-run as 1000:1000 (slskd, LLDAP, Atuin, Memos, Nogon, Readeck, the CrowdSec web UI):
-`ssh <node> sudo install -d -o 1000 -g 1000 /opt/slskd /opt/lldap /opt/atuin /opt/memos /opt/nogon /opt/readeck /opt/crowdsec-web-ui`.
+run as 1000:1000 (slskd, LLDAP, Atuin, Memos, Nogon, Readeck, Immich, the
+CrowdSec web UI):
+`ssh <node> sudo install -d -o 1000 -g 1000 /opt/slskd /opt/lldap /opt/atuin /opt/memos /opt/nogon /opt/readeck /opt/immich /opt/immich-ml /opt/crowdsec-web-ui`.
 
 ```sh
 just kube bootstrap   # just kube secrets, then Flux Operator + FluxInstance (helm)
@@ -60,8 +61,8 @@ enforced by `dependsOn`:
 - gateway-api → traefik;
 - traefik and the `o11y` forward-auth → kube-prometheus-stack →
   kube-prometheus-stack-rules, blackbox-exporter and `flux-system`'s alerts;
-- cloudnative-pg → postgres → miniflux, memos and authelia (which also
-  waits for lldap);
+- cloudnative-pg → postgres → miniflux, memos, immich and authelia (which
+  also waits for lldap);
 - crowdsec → its web UI;
 - cert-manager → its ClusterIssuers → the wildcard certificate (Secret
   `wildcard-tls` in `traefik`). A rebuild issues a new certificate: Let's
@@ -73,18 +74,25 @@ The nightly backup (04:00, `apps/backup/restic`) sends restic snapshots,
 encrypted with `RESTIC_PASSWORD`, to a B2 bucket, keeping 7 daily, 4 weekly
 and 6 monthly; a failed run is reported on Telegram. It holds:
 
-- `pg_dump`s of the miniflux, authelia and memos databases;
+- `pg_dump`s of the miniflux, authelia, memos and immich databases;
 - `/opt/slskd` without `downloads/` and `incomplete/`;
 - `/opt/lldap` (LLDAP's users and groups);
 - `/opt/atuin` (Atuin's SQLite database, copied live; its clients also keep
   their whole history);
 - `/opt/memos` (Memos' local attachments);
 - `/opt/nogon` (Nogon's index of visited pages, copied live);
-- `/opt/readeck` (Readeck's SQLite database and saved articles, copied live).
+- `/opt/readeck` (Readeck's SQLite database and saved articles, copied live);
+- `/opt/immich` (Immich's photos and videos, copied live), without
+  `thumbs/` and `encoded-video/`, which Immich rebuilds from the originals
+  (Administration, Job Queues: Generate Thumbnails and Transcode Videos,
+  All), and without `backups/`. Turn Immich's own database dumps off in
+  Administration, Settings, Database Dump Settings: they need a superuser,
+  which the immich role isn't.
 
 Not backed up, and started over on a rebuild: slskd's shared media,
 CrowdSec (its bans rebuild themselves; the web UI's settings), Prometheus's
-metrics and Alertmanager's silences.
+metrics, Alertmanager's silences and Immich's downloaded models
+(`/opt/immich-ml`).
 
 ```sh
 just kube restic snapshots                 # restic comes from `mise install`
@@ -107,9 +115,16 @@ just kube restic dump latest /dump/memos.dump > /tmp/memos.dump
 kubectl -n db exec -i postgres-1 -c postgres -- \
   pg_restore --clean --if-exists --no-owner --role=memos -d memos < /tmp/memos.dump
 
-# A hostPath app: app=slskd, app=atuin, app=memos, app=nogon or app=readeck
-# with ns=default, or app=lldap ns=auth (LLDAP's key_seed in pass must be
-# the backup's).
+# immich: the database, then its photos as a hostPath app below. Errors on
+# the EXTENSION entries are expected: the operator owns the extensions.
+kubectl -n default scale deploy/immich --replicas=0
+just kube restic dump latest /dump/immich.dump > /tmp/immich.dump
+kubectl -n db exec -i postgres-1 -c postgres -- \
+  pg_restore --clean --if-exists --no-owner --role=immich -d immich < /tmp/immich.dump
+
+# A hostPath app: app=slskd, app=atuin, app=memos, app=nogon, app=readeck or
+# app=immich with ns=default, or app=lldap ns=auth (LLDAP's key_seed in pass
+# must be the backup's).
 kubectl -n $ns scale deploy/$app --replicas=0
 just kube restic restore latest --include /data/$app --target /tmp/restore
 rsync -a --chown=1000:1000 --rsync-path='sudo rsync' /tmp/restore/data/$app/ <node>:/opt/$app/
@@ -130,9 +145,13 @@ versions live:
 - **Images:** `image.tag` in the app's `app/helmrelease.yaml`.
 - **Gateway API CRDs:** `ref.tag` in
   `apps/kube-system/gateway-api/app/gitrepository.yaml`.
-- **Postgres:** `version.postgresql` in `apps/db/postgres/app/helmrelease.yaml`
-  (held to 16.x, like the backup's `pg_dump`); a change restarts the instance
-  for about a minute. Avoid 04:00 (the backup).
+- **Postgres:** `cluster.imageName` in `apps/db/postgres/app/helmrelease.yaml`,
+  CloudNativePG's image with pgvector and VectorChord for Immich, tagged
+  `<postgres>-<vectorchord>`. Renovate raises the Postgres part within 16.x
+  (like the backup's `pg_dump`); a change restarts the instance for about a
+  minute. Avoid 04:00 (the backup). A new VectorChord is a manual bump
+  within Immich's supported range, then, with immich scaled to 0:
+  `kubectl -n db exec -i postgres-1 -c postgres -- psql -d immich -c 'ALTER EXTENSION vchord UPDATE' -c 'REINDEX INDEX face_index' -c 'REINDEX INDEX clip_index'`.
 - **k3s:** not tracked by Renovate. Bump `k3s_version` in `mod.just`, then
   `just kube k3s-install <node>`, one minor at a time.
 
@@ -235,7 +254,7 @@ kubectl -n flux-system get fluxinstance flux
   to be `$${`.
 - **A changed Secret isn't picked up:** pods read Secrets at start. Reloader
   restarts those annotated `reloader.stakater.com/auto: "true"` (miniflux,
-  memos, nogon, readeck, slskd, rathole-client, lldap, authelia, crowdsec-web-ui; authelia also on
+  memos, nogon, readeck, immich, slskd, rathole-client, lldap, authelia, crowdsec-web-ui; authelia also on
   its ConfigMap), and CrowdSec's LAPI and Traefik on their CrowdSec Secrets.
   Alertmanager reads its Telegram Secret at each send. Anything else:
   `kubectl -n <ns> rollout restart deploy/<app>`.
