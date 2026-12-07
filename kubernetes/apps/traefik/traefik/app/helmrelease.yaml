@@ -32,7 +32,7 @@ spec:
           image: mirror.gcr.io/library/alpine:3.25
           env:
             # renovate: datasource=github-releases depName=maxlerebourg/crowdsec-bouncer-traefik-plugin
-            - { name: PLUGIN_VERSION, value: v1.8.2 }
+            - { name: PLUGIN_VERSION, value: v1.8.3 }
           command:
             - sh
             - -c
