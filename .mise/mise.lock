@@ -37,19 +37,21 @@ url = "https://github.com/fluxcd/flux2/releases/download/v2.10.1/flux_2.10.1_dar
 url_api = "https://api.github.com/repos/fluxcd/flux2/releases/assets/771871028"
 
 [[tools."github:cachix/secretspec"]]
-version = "0.21.1"
+version = "0.22.0"
 backend = "github:cachix/secretspec"
-specifiers = ["0.21.1"]
+specifiers = ["v0.22.0"]
 
 [tools."github:cachix/secretspec"."platforms.linux-x64"]
-checksum = "sha256:a4c4682edc873b4f75872e66f0753492e87eab0ea02e898b8f9405f7151a37c6"
-url = "https://github.com/cachix/secretspec/releases/download/v0.21.1/secretspec-x86_64-unknown-linux-gnu.tar.xz"
-url_api = "https://api.github.com/repos/cachix/secretspec/releases/assets/591818535"
+checksum = "sha256:193624e91a14c57c40912f53694a0f50f5f43af6903016d5fcdb6580cd7acdd3"
+checksum_source = "mise-versions"
+url = "https://github.com/cachix/secretspec/releases/download/v0.22.0/secretspec-x86_64-unknown-linux-gnu.tar.xz"
+url_api = "https://api.github.com/repos/cachix/secretspec/releases/assets/852251701"
 
 [tools."github:cachix/secretspec"."platforms.macos-arm64"]
-checksum = "sha256:eb37a9eb82965fc87b51dbbcf4c671a29915a34e281785aaeef6bc6db2ba1a52"
-url = "https://github.com/cachix/secretspec/releases/download/v0.21.1/secretspec-aarch64-apple-darwin.tar.xz"
-url_api = "https://api.github.com/repos/cachix/secretspec/releases/assets/591818446"
+checksum = "sha256:27cc0f3ae9f9a21b46a65bb90b68c4cbb1dd5423c14f7dde3dc616296ffd3ade"
+checksum_source = "mise-versions"
+url = "https://github.com/cachix/secretspec/releases/download/v0.22.0/secretspec-aarch64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/cachix/secretspec/releases/assets/852251530"
 
 [[tools."github:home-operations/flate"]]
 version = "0.8.2"
