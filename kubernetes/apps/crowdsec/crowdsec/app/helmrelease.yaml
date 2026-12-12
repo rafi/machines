@@ -89,7 +89,7 @@ spec:
           enable: false
     image:
       repository: crowdsecurity/crowdsec
-      tag: v1.8.2
+      tag: v1.8.3
     lapi:
       podAnnotations:
         secret.reloader.stakater.com/reload: crowdsec-env
@@ -106,7 +106,7 @@ spec:
       # then adds (or resets) the machine before LAPI starts.
       extraInitContainers:
         - name: add-web-ui-machine
-          image: crowdsecurity/crowdsec:v1.8.2
+          image: crowdsecurity/crowdsec:v1.8.3
           command:
             - sh
             - -c
