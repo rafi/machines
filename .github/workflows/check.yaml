@@ -35,7 +35,7 @@ jobs:
       # The versions and checksums in .mise/mise.lock; only what the check
       # runs is installed.
       - name: Setup tools
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         with:
           install_args: just github:home-operations/flate kubeconform yq
 
@@ -75,7 +75,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup tools
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         with:
           install_args: just jactionlint shellcheck zizmor
 
