@@ -4,8 +4,8 @@
   // HelmRelease values, GitHub Actions pinned to digests, commit messages.
   // The cnpg preset reads the db/postgres image from `imageName`.
   extends: [
-    "github>home-operations/renovate-presets#12.0.0",
-    "github>home-operations/renovate-presets//apps/cnpg.json5#12.0.0",
+    "github>home-operations/renovate-presets#12.1.0",
+    "github>home-operations/renovate-presets//apps/cnpg.json5#12.1.0",
   ],
   // The cluster and CI only: the server's versions are pinned in its
   // installers.
